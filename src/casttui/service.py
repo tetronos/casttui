@@ -15,6 +15,8 @@ from __future__ import annotations
 import os
 
 import ipaddress
+import socket
+import sys
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -28,6 +30,29 @@ from pychromecast.controllers.media import MediaStatusListener
 
 from .desktop import DesktopServer, capture_cmd, detect_backend
 from .fileserver import FileServer, TranscodeServer
+
+LOCAL_NETWORK_HINT = ("macOS blocks this program from the local network: allow the terminal "
+                      "in System Settings, Privacy & Security, Local Network (macOS asks only "
+                      "in a terminal on the Mac itself, never over ssh)")
+
+
+def local_network_blocked(platform: str = sys.platform) -> bool:
+    """True on macOS when Local Network privacy blocks this process.
+
+    A blocked process can send nothing to the LAN: discovery finds no device
+    and a connect by address fails with "No route to host". An empty datagram
+    to the mDNS group shows the block at once (EPIPE or EHOSTUNREACH) and is
+    ignored by every listener.
+    """
+    if platform != "darwin":
+        return False
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("224.0.0.251", 5353))
+            s.send(b"")
+    except OSError:
+        return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -314,17 +339,22 @@ class CastService:
                                allow={dev.ip_addr, local, "127.0.0.1"}, audio=audio)
         server.backend = backend
         server.start()
+        # Held from the start, so close() ends a capture whose cast is stuck.
+        self._fileserver = server
         try:
             if not server.wait_ready(10):
+                if backend == "macos" and not server.ended.is_set():
+                    raise RuntimeError("no picture from the screen in 10 s: allow Screen "
+                                       "Recording for this terminal in System Settings, "
+                                       "Privacy & Security")
                 raise RuntimeError(f"screen capture failed: {server.error()}")
             if receiver == "media":
                 self._cast(dev, server.url + "stream", "video/mp4", "Desktop")
             else:
                 self._load_page(dev, server.url + ("?debug=1" if os.environ.get("CASTTUI_DEBUG") else ""))
         except Exception:
-            server.stop()
+            self._stop_fileserver()
             raise
-        self._fileserver = server
         return server
 
     def cells_server(self):

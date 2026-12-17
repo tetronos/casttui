@@ -101,3 +101,22 @@ def test_status_line():
 
 def test_safe_url():
     assert headless.safe_url(TOKEN_URL) == "http://10.0.0.5:8765"
+
+
+def test_local_network_blocked(monkeypatch):
+    import socket
+    from casttui import service as sv
+    assert sv.local_network_blocked("linux") is False
+
+    class Blocked:
+        def __init__(self, *a): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def connect(self, addr): pass
+        def send(self, data): raise BrokenPipeError(32, "Broken pipe")
+    monkeypatch.setattr(socket, "socket", Blocked)
+    assert sv.local_network_blocked("darwin") is True
+    monkeypatch.setattr(sv, "local_network_blocked", lambda: True)
+    assert headless.explain(RuntimeError("Device could not be found")) == sv.LOCAL_NETWORK_HINT
+    monkeypatch.setattr(sv, "local_network_blocked", lambda: False)
+    assert headless.explain(RuntimeError("x")) == "x" and headless.explain(TimeoutError()) == "TimeoutError"

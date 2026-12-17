@@ -27,7 +27,8 @@ from .. import labels as lab
 from ..cli import is_url
 from ..config import Config
 from ..media import has_ffmpeg, unsupported_warning
-from ..service import CastService, content_type, is_address, model_name, served_url
+from ..service import (LOCAL_NETWORK_HINT, CastService, content_type, is_address,
+                       local_network_blocked, model_name, served_url)
 from ..settings import BY_KEY, SETTINGS, parse, show
 from .keys import PANES, bar_items, help_lines, keymap
 from .widgets import PALETTE, ClickRow, Live, ListPane, Pane
@@ -400,8 +401,11 @@ class PanesApp:
         def done(found):
             self.found = found
             n = len(found)
-            self.say(f"{n} Chromecast{'s' if n != 1 else ''} found." if n else
-                     "No Chromecasts found. a adds one by address, r scans again.")
+            if not n and local_network_blocked():
+                self.say(LOCAL_NETWORK_HINT + ".")
+            else:
+                self.say(f"{n} Chromecast{'s' if n != 1 else ''} found." if n else
+                         "No Chromecasts found. a adds one by address, r scans again.")
             if self.service.device is None and not self.connecting:
                 match = next((d for d in found if d.name == self.cfg.last_device), None)
                 if match is None and self.source and n == 1:

@@ -45,6 +45,17 @@ def test_detect_backend():
         dt.detect_backend({"WAYLAND_DISPLAY": "w", "DISPLAY": ":0"}, no, no)
     with pytest.raises(RuntimeError, match="no screen"):
         dt.detect_backend({}, no, lambda _: False)
+    assert dt.detect_backend({}, no, lambda _: False, platform="darwin") == "macos"
+
+
+def test_capture_cmd_macos():
+    m = dt.capture_cmd("macos", 30, 720)
+    i = m.index("avfoundation")
+    assert m[m.index("-i") + 1] == "Capture screen 0:none" and m.index("-i") > i
+    assert m[m.index("-i") + 2:m.index("-i") + 4] == ["-r", "30"]  # output rate, after the input
+    assert "-capture_cursor" in m and "nv12" in m and "scale=-2:720,format=yuv420p" in m
+    with pytest.raises(RuntimeError, match="macOS"):
+        dt.capture_cmd("macos", audio=True)
 
 
 def test_capture_cmd():
@@ -178,6 +189,20 @@ def test_headless_desktop_capture_failure_is_one_line(monkeypatch, capsys):
     monkeypatch.setattr("casttui.service.capture_cmd", lambda *a, **k: ["sh", "-c", "echo boom >&2; exit 1"])
     assert headless.desktop(config=cfg(), service=FakeService(), out=print) == 1
     assert "casttui: screen capture failed: boom" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_headless_desktop_stuck_cast_ends_the_capture(monkeypatch, capsys):
+    """A cast that never answers must not leave ffmpeg running after casttui exits."""
+    monkeypatch.setattr("casttui.service.get_local_ip", lambda host: "127.0.0.1")
+    monkeypatch.setattr(headless, "DESKTOP_START", 3.0)
+    monkeypatch.setattr("casttui.service.local_network_blocked", lambda: False)
+    s, servers = FakeService(), []
+    monkeypatch.setattr(s, "_load_page", lambda dev, url: (servers.append(s._fileserver),
+                                                             threading.Event().wait()))
+    assert headless.desktop(config=cfg(), service=s, out=print) == 1
+    assert "no answer within 3 s" in capsys.readouterr().err
+    assert servers and servers[0]._proc.poll() is not None and s._fileserver is None
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")

@@ -2,7 +2,7 @@
 
 Pipeline (plan Part B)::
 
-    ffmpeg (x11grab | wf-recorder | fbdev | test pattern)
+    ffmpeg (x11grab | wf-recorder | fbdev | avfoundation | test pattern)
       -> H.264 fragmented MP4 on stdout, one fragment per 100 ms
     Fmp4Splitter: cuts the byte stream into the init segment (ftyp+moov) and
       fragments (moof+mdat), and marks fragments that start with a keyframe
@@ -29,6 +29,7 @@ import secrets
 import shutil
 import struct
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
@@ -36,7 +37,11 @@ from typing import Callable, Iterable, List, Optional
 
 from .fileserver import _ThreadingTCPServer
 
-BACKENDS = ("auto", "x11", "wayland", "fbdev", "test")
+BACKENDS = ("auto", "x11", "wayland", "fbdev", "macos", "test")
+
+# The avfoundation name of the main display. ffmpeg accepts the name as well
+# as the index; the index of the screen moves when a camera is attached.
+MACOS_SCREEN = "Capture screen 0"
 
 # At most this many simultaneous stream viewers (the TV, plus one browser tab
 # for checking). More is refused: nobody else should be watching.
@@ -50,13 +55,15 @@ VIEWER_QUEUE = 100
 # -- capture backend detection and the ffmpeg command ------------------------
 
 def detect_backend(env=os.environ, which: Callable = shutil.which,
-                   exists: Callable = os.path.exists) -> str:
+                   exists: Callable = os.path.exists, platform: str = sys.platform) -> str:
     """Pick how to capture the screen from the session environment.
 
-    Order: wlroots Wayland (wf-recorder present), X11 ($DISPLAY, which also
+    macOS always uses avfoundation. Elsewhere, in order: wlroots Wayland (wf-recorder present), X11 ($DISPLAY, which also
     covers XWayland-less X sessions), then the bare console framebuffer.
     GNOME and KDE on Wayland need the xdg-desktop-portal, not done yet.
     """
+    if platform == "darwin":
+        return "macos"
     if env.get("WAYLAND_DISPLAY"):
         if which("wf-recorder"):
             return "wayland"
@@ -112,6 +119,19 @@ def capture_cmd(backend: str, fps: int = 30, scale: int = 720, audio: bool = Fal
         src = ["-f", "x11grab", "-framerate", str(fps), "-i", env.get("DISPLAY", ":0")]
     elif backend == "fbdev":
         src = ["-f", "fbdev", "-framerate", str(fps), "-i", "/dev/fb0"]
+    elif backend == "macos":
+        # avfoundation: needs Screen Recording permission for the app that
+        # started casttui (the terminal, or sshd over ssh); without it ffmpeg
+        # opens the screen but never delivers a frame. nv12 is one of the
+        # screen's native formats, so the input needs no conversion.
+        if audio:
+            raise RuntimeError("desktop audio is not supported on macOS "
+                               "(set desktop_audio to false)")
+        # avfoundation gives a microsecond clock and no frame rate, which x264
+        # writes into the stream header as 1,000,000 frames per second; a
+        # Chromecast then plays black. -r makes the output constant rate.
+        src = ["-f", "avfoundation", "-capture_cursor", "1", "-framerate", str(fps),
+               "-pixel_format", "nv12", "-i", f"{MACOS_SCREEN}:none", "-r", str(fps)]
     elif backend == "test":
         # A moving test pattern with a frame counter: checks the whole chain
         # (and the delay, roughly) without showing anything private.

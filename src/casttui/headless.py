@@ -54,6 +54,15 @@ def resolve_device(service, device_arg: Optional[str], last_device: Optional[str
     raise RuntimeError(f"several Chromecasts found ({names}); pass -d NAME_OR_IP")
 
 
+def explain(e: BaseException) -> str:
+    """The one line error for ``e``; on macOS, the Local Network block when
+    that is the real cause (catt only says the device was not found)."""
+    from .service import LOCAL_NETWORK_HINT, local_network_blocked
+    if local_network_blocked():
+        return LOCAL_NETWORK_HINT
+    return str(e) or type(e).__name__
+
+
 def status_line(device) -> str:
     """One line for ``--status``: device name, running app, and its state.
 
@@ -124,7 +133,7 @@ def run(action: str, url: Optional[str] = None, device: Optional[str] = None,
         print(run_with_timeout(work, timeout))
         return 0
     except Exception as e:  # noqa: BLE001  one clean line, never a traceback
-        msg = str(e) or type(e).__name__
+        msg = explain(e)
         if url:
             msg = msg.replace(url, safe_url(url))  # a library may echo the URL
         print(f"casttui: {msg}", file=sys.stderr)
@@ -144,9 +153,14 @@ DESKTOP_IDLE = 120.0
 # running before "another app" means the cast was stopped.
 DESKTOP_GRACE = 15.0
 
+# Limit for starting the desktop cast: capture start (10 s at most) plus the
+# cast itself.
+DESKTOP_START = TIMEOUT + 10
+
 
 def desktop(device: Optional[str] = None, config=None, service=None,
-            stop: Optional[threading.Event] = None, out=print) -> int:
+            stop: Optional[threading.Event] = None,
+            out=lambda m: print(m, flush=True)) -> int:
     """Cast the live desktop until Ctrl+C, ``casttui --stop``, or an error.
 
     Runs the capture and stream server here, casts the player page through
@@ -171,10 +185,9 @@ def desktop(device: Optional[str] = None, config=None, service=None,
 
     try:
         dev = run_with_timeout(connect, TIMEOUT)
-        # Capture start (10 s at most) plus the cast itself.
         server = run_with_timeout(lambda: service.cast_desktop(
             config.desktop_backend, config.desktop_fps, config.desktop_scale,
-            config.desktop_audio, config.desktop_receiver), TIMEOUT + 10)
+            config.desktop_audio, config.desktop_receiver), DESKTOP_START)
         backend = server.backend
         cast_app = getattr(getattr(dev, "_cast", None), "app_id", None)
         out(f"CASTING DESKTOP ({backend}) to {dev.name} from {safe_url(server.url)}. "
@@ -199,7 +212,11 @@ def desktop(device: Optional[str] = None, config=None, service=None,
         out("stopped")
         return 0
     except Exception as e:  # noqa: BLE001  one clean line, never a traceback
-        msg = str(e) or type(e).__name__
+        if server is None:
+            # A start that timed out leaves its capture with the service:
+            # end it, or ffmpeg outlives casttui (it runs in its own session).
+            service.close()
+        msg = explain(e)
         if server is not None:
             msg = msg.replace(server.url, safe_url(server.url))
         print(f"casttui: {msg}", file=sys.stderr)
@@ -297,7 +314,7 @@ def cells(device: Optional[str] = None, config=None, service=None, stdin=None,
         out("stopped")
         return 0
     except Exception as e:  # noqa: BLE001  one clean line, never a traceback
-        msg = str(e) or type(e).__name__
+        msg = explain(e)
         if server is not None:
             msg = msg.replace(server.url, safe_url(server.url))
         print(f"casttui: {msg}", file=sys.stderr)

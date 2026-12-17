@@ -40,8 +40,8 @@ SETTINGS: tuple[Setting, ...] = (
             (720, 1080, 480, 0)),
     Setting("desktop_audio", False, "Send the desktop sound with the picture",
             (False, True)),
-    Setting("desktop_backend", "auto", "Screen capture: auto, x11, wayland, fbdev or test",
-            ("auto", "x11", "wayland", "fbdev", "test")),
+    Setting("desktop_backend", "auto", "Screen capture: auto, x11, wayland, fbdev, macos or test",
+            ("auto", "x11", "wayland", "fbdev", "macos", "test")),
     Setting("desktop_receiver", "dashcast",
             "Desktop player: dashcast (under 1 s delay) or media (Default Media Receiver, "
             "several seconds, for devices without DashCast)", ("dashcast", "media")),

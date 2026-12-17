@@ -37,6 +37,18 @@ uv run casttui
 
 Optional: `ffmpeg` (transcoding and the codec check), `xclip` or `xsel` (middle-click paste into the URL field).
 
+### macOS
+
+With [Homebrew](https://brew.sh) and [uv](https://docs.astral.sh/uv/):
+
+```sh
+brew install uv ffmpeg
+uv tool install git+https://github.com/tetronos/casttui
+uv tool update-shell     # puts ~/.local/bin on PATH, then open a new terminal
+```
+
+macOS asks twice, and only in a terminal on the Mac itself, never over ssh: **Local Network** on the first scan (without it no Chromecast is found and casttui says so), and **Screen Recording** on the first desktop cast (allow the terminal app, then quit and reopen it). Both are in System Settings, Privacy & Security. Desktop sound is not available on macOS.
+
 ## Use
 
 The computer and the Chromecast must be on the same network: local files are served to the device over HTTP from this computer.
@@ -67,7 +79,7 @@ A page URL's path and query are never printed, so a secret token in them stays s
 
 ### Casting the desktop
 
-`D` in the interface, or `casttui --desktop`, captures this screen with ffmpeg and puts it on the TV with about half a second of delay: a low delay H.264 stream played by a small page loaded through DashCast. Capture is X11 (`$DISPLAY`), the console framebuffer (`/dev/fb0`, group `video`), or, experimental, wlroots Wayland through `wf-recorder`. GNOME and KDE on Wayland are not supported yet. `desktop_backend = "test"` casts a test pattern instead of the screen.
+`D` in the interface, or `casttui --desktop`, captures this screen with ffmpeg and puts it on the TV with about half a second of delay: a low delay H.264 stream played by a small page loaded through DashCast. Capture is X11 (`$DISPLAY`), the console framebuffer (`/dev/fb0`, group `video`), the macOS screen (avfoundation, needs Screen Recording permission), or, experimental, wlroots Wayland through `wf-recorder`. GNOME and KDE on Wayland are not supported yet. `desktop_backend = "test"` casts a test pattern instead of the screen.
 
 Everything on the screen is visible on the TV, so a red **CASTING DESKTOP [s: stop]** stays on the bottom line while it runs. The stream is served only on the LAN address that reaches the Chromecast, under a random 128 bit path that is never shown, and only to the Chromecast and this computer. It ends on `s`, on quit, when the TV switches to another app, or after two minutes with nobody watching. `desktop_receiver = "media"` uses the Default Media Receiver instead of DashCast: several seconds of delay, for devices without DashCast.
 
