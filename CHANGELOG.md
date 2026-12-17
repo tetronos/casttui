@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-17
+
 ### Added
 - macOS: cast the desktop with `D`, `:desktop` or `casttui --desktop` (new `desktop_backend` value `macos`, chosen automatically on a Mac). Needs Screen Recording permission for the terminal; without it casttui says so after 10 seconds. Desktop sound is refused on macOS with a clear message.
 - macOS: when Local Network privacy blocks casttui, the scan and the headless commands say so instead of "no Chromecast found". README has macOS install steps.
